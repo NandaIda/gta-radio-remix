@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Remix player</title>
+<style>
+  :root { color-scheme: dark; --bg: #121418; --panel: #1a1d22; --line: #2a2e36; --text: #d9dce1; --muted: #868c97; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  button, input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button:hover { border-color: #4a5160; }
+  button.main { background: #2d5fa8; border-color: #2d5fa8; color: #fff; font-weight: 600; }
+  .muted { color: var(--muted); }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  #now { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel); }
+  #now .name { font-size: 20px; font-weight: 600; margin: 4px 0; }
+  #clock { font: 600 28px ui-monospace, monospace; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 10px; overflow: hidden; }
+  .bar > div { height: 100%; background: #5b8def; width: 0; }
+  .tag { display: inline-block; padding: 0 6px; border-radius: 4px; color: #fff; font-size: 12px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+  td { padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td.n { white-space: normal; width: 100%; }
+  td.t { font-family: ui-monospace, monospace; color: var(--muted); }
+  tr.cur { background: #1f2a3d; }
+  tr.past { opacity: 0.45; }
+  .note { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Remix player</h1>
+  <button id="live" class="main" title="Play what the station plays right now">▶ Play now</button>
+  <input id="when" type="datetime-local" step="1" title="Any local time">
+  <button id="from">▶ Play from this time</button>
+  <a id="exportSchedule" href="model.json">Export schedule</a>
+  <button id="stop">■ Stop</button>
+  <span style="flex:1"></span>
+  <button id="join" title="Jump to 6 s before this piece ends, to hear the switch to the next one">Hear the next switch</button>
+  <button id="skip">Next piece ⏭</button>
+</header>
+<main>
+  <div id="now">
+    <div class="muted" id="state">Press "Play now" to hear the station as it plays at this moment.</div>
+    <div class="name" id="name"></div>
+    <div><span id="clock"></span> <span class="muted" id="pos"></span></div>
+    <div class="bar"><div id="prog"></div></div>
+  </div>
+  <table id="list"></table>
+  <p class="muted" style="font-size:12px">Played from the one recording by seeking, as the app does: no audio is made.
+    "seek" = a jump to another place in the recording; "plays on" = the next piece follows in the recording itself.
+    The clock is the station's local time while it plays, so you can compare it with the plan.</p>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const COL = { song: "#3f8f4e", dj: "#2d6cb5", id: "#7b4fb0", ad: "#b5443a", news: "#c07a1a", psa: "#2f8f8f" };
+const P = [new Audio("audio"), new Audio("audio")];
+P.forEach(a => { a.preload = "auto"; });
+let rows = [], idx = 0, cur = 0, ready = -1, timer = null, loading = false;
+
+const clock = t => { const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = (t % 60).toFixed(1).padStart(4, "0");
+  return `${h}:${String(m).padStart(2, "0")}:${s}`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const joined = i => rows[i + 1] && Math.abs(rows[i + 1].a - rows[i].b) < 0.05;   // the next piece follows in the file
+const localTime = (r, x) => new Date(new Date(r.at).getTime() + (x - r.a) * 1000);
+
+async function plan(q) {
+  const r = await fetch("plan?" + q + "&count=40");
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+async function more() {                     // keep 15 pieces ahead
+  if (loading || rows.length - idx > 15) return;
+  loading = true;
+  try {
+    const last = rows[rows.length - 1], d = await plan(`after=${last.c},${last.j}`);
+    rows = rows.concat(d.rows); list();
+  } catch (err) {
+    showError(err);
+  } finally {
+    loading = false;
+  }
+}
+function seek(el, t) { return new Promise(ok => { el.addEventListener("seeked", ok, { once: true }); el.currentTime = t; }); }
+async function prepare() {                  // the waiting player stands at the start of the next piece that needs a seek
+  const n = idx + 1;
+  if (!rows[n] || joined(idx)) return;
+  ready = -1;
+  const other = P[1 - cur]; other.pause();
+  await seek(other, rows[n].a);
+  ready = n;
+}
+async function start(d, offset) {
+  stop(); rows = d.rows; idx = 0; cur = 0;
+  $("#title").textContent = d.station + " remix";
+  await seek(P[cur], rows[0].a + (offset || 0));
+  await P[cur].play();
+  prepare(); list();
+  timer = setInterval(tick, 10);
+}
+function stop() { clearInterval(timer); timer = null; P.forEach(a => a.pause()); }
+function next() {                           // the current piece ends: go on in the file, or switch players
+  if (joined(idx)) { idx++; prepare(); list(); more(); return; }
+  if (ready === idx + 1) { P[1 - cur].play(); P[cur].pause(); cur = 1 - cur; }
+  else { P[cur].currentTime = rows[idx + 1].a; }     // not ready yet: seek in place
+  idx++; prepare(); list(); more();
+}
+function tick() {
+  const r = rows[idx]; if (!r) return;
+  const x = P[cur].currentTime;
+  if (x >= r.b - 0.004) return next();
+  $("#state").innerHTML = `<span class="tag" style="background:${COL[r.kind] || "#555"}">${r.kind.toUpperCase()}</span> ` +
+    (r.notes || []).map(esc).join(" · ");
+  $("#name").textContent = r.name;
+  $("#clock").textContent = localTime(r, x).toLocaleTimeString([], { hour12: false });
+  $("#pos").textContent = `recording ${clock(x)} · ${Math.max(0, r.b - x).toFixed(0)} s left in this piece`;
+  $("#prog").style.width = `${100 * (x - r.a) / (r.b - r.a)}%`;
+}
+function list() {
+  $("#list").innerHTML = rows.slice(Math.max(0, idx - 3), idx + 16).map((r, k) => {
+    const i = Math.max(0, idx - 3) + k, how = i === 0 ? "" : joined(i - 1) ? "plays on" : "seek";
+    return `<tr class="${i === idx ? "cur" : i < idx ? "past" : ""}"><td class="t">${new Date(r.at).toLocaleTimeString([], { hour12: false })}</td>` +
+      `<td><span class="tag" style="background:${COL[r.kind] || "#555"}">${r.kind}</span></td><td class="n">${esc(r.name)}` +
+      `${r.notes.length ? ` <span class="note">${r.notes.map(esc).join(" · ")}</span>` : ""}</td>` +
+      `<td class="t">${clock(r.a)} → ${clock(r.b)}</td><td class="note">${how}</td></tr>`;
+  }).join("");
+}
+const nowLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 19); };
+function showError(err) {
+  stop();
+  $("#state").textContent = err.message;
+}
+async function playFrom(when) {
+  if (!when) return;
+  try {
+    const d = await plan("from=" + encodeURIComponent(when));
+    await start(d, d.into);
+  } catch (err) {
+    showError(err);
+  }
+}
+$("#live").onclick = () => playFrom(nowLocal());
+$("#from").onclick = () => playFrom($("#when").value);
+$("#stop").onclick = stop;
+$("#skip").onclick = () => { if (timer) next(); };
+$("#join").onclick = () => { if (timer && rows[idx]) P[cur].currentTime = Math.max(rows[idx].a, rows[idx].b - 6); };
+$("#when").value = nowLocal();
+</script>
+</body>
+</html>

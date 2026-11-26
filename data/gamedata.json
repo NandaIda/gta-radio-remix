@@ -1,0 +1,59 @@
+{
+  "games": [
+    {
+      "id": "gta1",
+      "name": "GTA I",
+      "stations": []
+    },
+    {
+      "id": "london",
+      "name": "GTA London",
+      "stations": []
+    },
+    {
+      "id": "gta2",
+      "name": "GTA II",
+      "stations": []
+    },
+    {
+      "id": "gta3",
+      "name": "GTA III",
+      "stations": []
+    },
+    {
+      "id": "vc",
+      "name": "GTA Vice City",
+      "stations": []
+    },
+    {
+      "id": "sa",
+      "name": "GTA San Andreas",
+      "stations": []
+    },
+    {
+      "id": "lcs",
+      "name": "GTA Liberty City Stories",
+      "stations": []
+    },
+    {
+      "id": "vcs",
+      "name": "GTA Vice City Stories",
+      "stations": []
+    },
+    {
+      "id": "iv",
+      "name": "GTA IV",
+      "stations": []
+    },
+    {
+      "id": "ctw",
+      "name": "GTA Chinatown Wars",
+      "stations": []
+    },
+    {
+      "id": "v",
+      "name": "GTA V",
+      "stations": []
+    }
+  ]
+}

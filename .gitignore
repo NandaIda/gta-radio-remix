@@ -1,0 +1,8 @@
+/media/
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+/data/gamedata.local.json
+/data/local/*.local.json

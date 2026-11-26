@@ -1,0 +1,1396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cut editor</title>
+<style>
+  :root { color-scheme: dark; --bg: #121418; --panel: #1a1d22; --line: #2a2e36; --text: #d9dce1; --muted: #868c97; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
+         display: flex; flex-direction: column; overflow: hidden; }
+  body > header, body > canvas, body > .bar { flex: none; }
+  header, .bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--panel); flex-wrap: wrap; }
+  header { border-bottom: 1px solid var(--line); }
+  .bar { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; }
+  .grp { display: flex; align-items: center; gap: 4px; }
+  .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+  button { background: #23272e; color: #e6e8eb; border: 1px solid #323741; border-radius: 5px; padding: 4px 10px;
+           cursor: pointer; font: inherit; line-height: 1.3; }
+  button:hover { background: #2d323b; }
+  .seg { gap: 0; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 5px 5px 0; }
+  button.on { background: #2d4f86; border-color: #3d6bb3; position: relative; }
+  button.go { background: #2559a8; border-color: #3069c2; }
+  button.good { background: #245c33; border-color: #2f7a43; }
+  button.warn { background: #6b4a16; border-color: #8a611d; }
+  button.lab { color: #fff; border-color: transparent; padding: 3px 9px; text-align: left; }
+  button.lab:hover { filter: brightness(1.2); }
+  select, input { background: #1f2228; color: #e8eaed; border: 1px solid #3c414b; border-radius: 4px; padding: 3px 6px; font: inherit; }
+  input.name { width: 260px; }
+  input.note { width: 420px; }
+  canvas { display: block; width: 100%; }
+  #overview { height: 30px; cursor: pointer; background: #101215; }
+  #main { height: 356px; cursor: crosshair; user-select: none; }
+  .muted { color: var(--muted); }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 3px; color: #fff; font-size: 12px; }
+  #status { margin-left: auto; font-size: 12px; }
+  #clock { font: 12px ui-monospace, monospace; min-width: 200px; }
+  #more { margin-left: auto; }
+  .box { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .row { display: flex; gap: 8px; align-items: center; padding: 6px 12px; flex-wrap: wrap; }
+  /* menu that opens next to a selected stretch */
+  #selbar { position: absolute; z-index: 9; width: 540px; background: #1d2026; border: 1px solid #4a5160; border-radius: 8px;
+            padding: 10px 12px; box-shadow: 0 8px 24px #000b; display: flex; flex-direction: column; gap: 6px; }
+  #selbar[hidden] { display: none; }
+  #selbar .t { display: flex; align-items: center; gap: 8px; }
+  #selbar .t b { margin-right: auto; }
+  #selbar .h { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin-top: 2px; }
+  #selbar .grp { flex-wrap: wrap; }
+  #selbar .tl { max-height: 190px; overflow: auto; display: flex; flex-direction: column; gap: 3px; }
+  #selbar .tr { display: flex; gap: 6px; align-items: center; } #selbar .tr input { flex: 1; }
+  #selbar .tr button { padding: 0 7px; } #selbar #tNew { flex: 1; }
+  #pick textarea { width: 100%; background: #16181c; color: #e8eaed; border: 1px solid #3c414b; border-radius: 4px;
+                   padding: 4px 6px; font: inherit; resize: vertical; }
+  /* More: two columns, the red line's data on the left, bookmarks and notes on the right */
+  #extra { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
+           grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 8px 12px; }
+  #extra[hidden] { display: none; }
+  #extra .left { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+  #extra .pair { display: flex; gap: 8px; flex-wrap: wrap; }
+  #extra .right { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; container-type: size; }
+  #extra details { border: 1px solid var(--line); border-radius: 6px; background: #181b20; }
+  #extra details > summary { cursor: pointer; padding: 4px 10px; font-weight: 600; user-select: none; }
+  #extra details[open] > summary { border-bottom: 1px solid var(--line); }
+  #extra details > :not(summary) { margin: 4px 8px; }
+  #marksBox { border-color: #5c3354 !important; } #notesBox { border-color: #5c4518 !important; } #linksBox { border-color: #5a606b !important; }
+  .hint { font-size: 12px; }
+  #notesBox .grp input { flex: 1; width: auto; }
+  /* each list scrolls inside its own box; heights are shares of the right column */
+  #marks { max-height: max(52px, 20cqh); overflow: auto; }
+  #notes { max-height: max(64px, 28cqh); overflow: auto; }
+  #links { max-height: max(52px, 22cqh); overflow: auto; }
+  .go { cursor: pointer; white-space: nowrap; } .go:hover { color: #fff; text-decoration: underline; }
+  #notes .nrow { padding: 2px 4px; border-radius: 4px; } #notes .nrow:hover { background: #221d14; }
+  #notes .nh { display: flex; gap: 8px; align-items: center; } #notes .nh .muted { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #notes textarea { width: 100%; margin-top: 1px; resize: vertical; font-size: 12px !important; line-height: 1.35; background: #1f2228; color: #e8eaed; border: 1px solid #3c414b;
+                    border-radius: 4px; padding: 3px 6px; font: inherit; }
+  #notes button, #links button { padding: 0 7px; }
+  #links > div { padding: 2px 4px; display: flex; gap: 8px; align-items: center; } #links > div > span:nth-child(2) { flex: 1; }
+  #marks div { padding: 1px 4px; border-radius: 4px; display: flex; gap: 8px; align-items: center; }
+  #marks div:hover { background: #2a1d2e; }
+  #marks input { flex: 1; min-width: 80px; padding: 1px 5px; }
+  #marks button { padding: 0 7px; }
+  #lines { flex: 1 1 auto; min-height: 60px; font: 12px/1.6 ui-monospace, monospace; overflow: auto; border: 1px solid var(--line);
+           border-radius: 6px; padding: 4px 8px; }
+  #lines > div { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lines .ldel { padding: 0 5px; font-size: 11px; line-height: 1.2; }
+  #lines .gone { color: #5d636e; text-decoration: line-through; }
+  /* Before / Current / After: the pieces around the playhead */
+  #pieces { display: flex; flex-direction: column; }
+  .prow { display: grid; grid-template-columns: 62px 160px minmax(120px, 1fr) auto; gap: 8px; align-items: center;
+          border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; }
+  .prow.cur { border-color: #35d0e0; background: #14232a; }
+  .prow .pl { font-weight: 600; } .prow.cur .pl { color: #35d0e0; }
+  .prow select { color: #fff; border-color: transparent; } .prow input { width: 100%; }
+  .prow .go { font: 12px ui-monospace, monospace; color: var(--muted); }
+  .pjoin { display: flex; justify-content: center; align-items: center; gap: 8px; height: 22px; }
+  .pjoin button { padding: 0 10px; font-size: 12px; border-style: dashed; color: var(--muted); background: transparent; }
+  .pjoin button.on { border-style: solid; color: #111; background: #e8eaed; border-color: #fff; }
+  .pjoin button.lead.on { color: #fff; border-color: #fff; }
+  #lines > div:hover { background: #22262d; }
+  #lines .cutline { color: #ff6b6b; cursor: default; }
+  .lk { font: 11px system-ui; padding: 0 2px; color: #fff; border: none; border-radius: 3px; }
+  #pick { position: fixed; z-index: 10; background: #1f2228; border: 1px solid #5a6170; border-radius: 6px; padding: 8px;
+          display: flex; flex-direction: column; gap: 3px; box-shadow: 0 6px 20px #000a; max-width: 340px; }
+  #pick[hidden] { display: none; }
+  #pick .t { font-size: 12px; margin-bottom: 4px; }
+  kbd { display: inline-block; min-width: 20px; text-align: center; background: #2a2e36; border: 1px solid #3c414b;
+        border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 11px/1.6 ui-monospace, monospace; }
+  /* help */
+  #help { width: min(980px, calc(100% - 24px)); max-height: 90vh; padding: 0; background: var(--panel);
+          color: var(--text); border: 1px solid #3a404b; border-radius: 12px; box-shadow: 0 12px 40px #000c; }
+  #help::backdrop { background: #000a; }
+  #help .top { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
+               padding: 14px 18px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #help h2 { margin: 0; font-size: 17px; }
+  #help h3 { margin: 0 0 8px; font-size: 13px; }
+  #help .body { padding: 16px 18px; }
+  #help .zoom { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+  #help .zoom span { display: flex; justify-content: center; align-items: center; gap: 6px; padding: 6px 2px;
+                     background: #222833; border-radius: 6px; white-space: nowrap; }
+  #help .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #help section { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  #help table { border-collapse: collapse; width: 100%; }
+  #help th, #help td { padding: 4px 0; text-align: left; vertical-align: top; }
+  #help th { width: 1%; padding-right: 12px; font-weight: 500; color: #e6e8eb; }
+  #help td, #help p { color: #b8bfca; }
+  #help tr + tr { border-top: 1px solid var(--line); }
+  #help p { margin: 5px 0 0; }
+  #legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  @media (max-width: 680px) { #help .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="station">…</h1>
+  <button id="back" title="Back to where you were before the last jump (Backspace)">↶ Back</button>
+  <button id="mark" title="Bookmark the playhead (F)">★ Bookmark</button>
+  <span class="sep"></span>
+  <div class="grp seg" title="Zoom"><button data-zoom="3" aria-keyshortcuts="1" title="Shortcut: 1">±3 s</button><button data-zoom="8" aria-keyshortcuts="2" title="Shortcut: 2">±8 s</button><button data-zoom="20" aria-keyshortcuts="3" title="Shortcut: 3">±20 s</button><button data-zoom="60" aria-keyshortcuts="4" title="Shortcut: 4">±60 s</button></div>
+  <span id="waveformStatus" class="muted" role="status"></span>
+  <span id="status" class="muted"></span>
+  <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+  <button id="save" title="Save now (Ctrl+S). Every change also saves by itself.">Save</button>
+  <button id="importSrt">Import SRT</button>
+  <input id="srtFile" type="file" accept=".srt" hidden>
+  <button id="exportSrt">Export SRT</button>
+  <button id="exportMarking">Export marking</button>
+  <button id="helpBtn" title="Mouse and keyboard help (?)">? Help</button>
+</header>
+<div class="bar">
+  <select id="sourceMarks" aria-label="Source timestamps"><option value="">Source timestamps</option></select>
+  <label>Go to second <input id="jumpTime" type="number" min="0" step="0.01" style="width:8em"></label>
+  <button id="jump">Go</button>
+  <button id="addCut" title="B">Add cut at playhead</button>
+</div>
+<canvas id="overview"></canvas>
+<canvas id="main"></canvas>
+<div id="pick" hidden></div>
+<div id="selbar" hidden></div>
+<div class="bar">
+  <div class="grp seg">
+    <button id="prev" title="Red line to the previous cut (Shift+←)">◀ Previous cut</button>
+    <button id="next" title="Red line to the next cut (Shift+→)">Next cut ▶</button>
+  </div>
+  <span id="pos" class="muted" title="The selected cut (red line) and how many cuts there are"></span>
+  <span class="sep"></span>
+  <button id="play" class="go" title="Play / pause from the playhead (Space)">▶ Play</button>
+  <span id="clock" class="muted"></span>
+  <span id="cutSum"></span>
+  <button id="more" title="Cut tools, names, notes, bookmarks and the transcript list">More ▾</button>
+</div>
+<div id="extra" hidden>
+  <div class="left">
+    <div class="box">
+      <b>Red line</b> <span id="cutTime"></span>
+      <div class="grp seg"><button data-nudge="-1">−1 s</button><button data-nudge="-0.1">−0.1</button>
+      <button data-nudge="0.1">+0.1</button><button data-nudge="1">+1 s</button></div>
+      <button id="toPlayhead" title="P">Move to playhead</button>
+      <button id="delCut" class="warn" title="X">Remove cut</button>
+    </div>
+    <div id="pieces"></div>
+    <div id="lines"></div>
+  </div>
+  <div class="right">
+    <details id="marksBox" open>
+      <summary title="F bookmarks the playhead · [ ] previous / next · click the time to go there">★ Bookmarks <span id="marksCount" class="muted"></span>
+        <span class="muted" style="font-weight:400">· F adds</span></summary>
+      <div id="marks"></div>
+    </details>
+    <details id="notesBox" open>
+      <summary>✎ Notes <span id="notesCount" class="muted"></span></summary>
+      <div class="grp"><input id="note" class="note" placeholder="new note at the playhead (E), Enter adds it">
+        <button id="sendNote" class="warn">Add</button></div>
+      <div id="notes"></div>
+    </details>
+    <details id="linksBox" open>
+      <summary title="→ any ad: the DJ announces the ads (or news, PSA…); after this piece, once any station IDs have played, comes an ad, any ad (T). After any ad: the piece plays only after an ad, IDs may sit between (Shift+T). 🔗 this exact piece: the two always play together (L).">🔗 What plays next <span id="linksCount" class="muted"></span>
+        <span class="muted" style="font-weight:400">· T then any · Shift+T after any · L exact piece</span></summary>
+      <div id="links"></div>
+    </details>
+  </div>
+</div>
+<dialog id="help" aria-labelledby="helpTitle">
+  <div class="top">
+    <h2 id="helpTitle">Cut editor help</h2>
+    <button id="helpClose" title="Esc" autofocus>Close</button>
+  </div>
+  <div class="body">
+    <h3>Zoom around the playhead</h3>
+    <div class="zoom">
+      <span><kbd>1</kbd> ±3 s</span><span><kbd>2</kbd> ±8 s</span>
+      <span><kbd>3</kbd> ±20 s</span><span><kbd>4</kbd> ±60 s</span>
+    </div>
+    <div class="cols">
+      <section>
+        <h3>Playback and navigation</h3>
+        <table>
+          <tr><th scope="row"><kbd>Space</kbd></th><td>Play or pause from the playhead</td></tr>
+          <tr><th scope="row"><kbd>←</kbd> <kbd>→</kbd></th><td>Jump back or forward 5 s</td></tr>
+          <tr><th scope="row"><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></th><td>Select the previous or next cut</td></tr>
+          <tr><th scope="row"><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th><td>Hear 4 s before the cut, both sides, or 4 s after</td></tr>
+          <tr><th scope="row"><kbd>N</kbd></th><td>Find the next unchecked cut</td></tr>
+          <tr><th scope="row"><kbd>Backspace</kbd></th><td>Return to the position before the last jump</td></tr>
+        </table>
+      </section>
+      <section>
+        <h3>Editing cuts</h3>
+        <table>
+          <tr><th scope="row"><kbd>B</kbd></th><td>Add a cut at the playhead</td></tr>
+          <tr><th scope="row"><kbd>P</kbd></th><td>Move the selected cut to the playhead</td></tr>
+          <tr><th scope="row"><kbd>,</kbd> <kbd>.</kbd></th><td>Move the cut 0.1 s earlier or later</td></tr>
+          <tr><th scope="row"><kbd>&lt;</kbd> <kbd>&gt;</kbd></th><td>Move the cut 1 s earlier or later</td></tr>
+          <tr><th scope="row"><kbd>X</kbd></th><td>Remove the cut and join the two pieces</td></tr>
+          <tr><th scope="row"><kbd>Delete</kbd></th><td>Remove the selected sound label</td></tr>
+        </table>
+      </section>
+      <section>
+        <h3>Mouse on the timeline</h3>
+        <table>
+          <tr><th scope="row">Click the timeline</th><td>Move the playhead and select the nearest cut</td></tr>
+          <tr><th scope="row">Drag across a range</th><td>Mark a piece or sound, or edit and add transcript lines</td></tr>
+          <tr><th scope="row">Click a piece or cue</th><td>Open its edit menu</td></tr>
+          <tr><th scope="row">Drag a cut or music stop</th><td>Adjust its timestamp. Click a custom music stop to remove it</td></tr>
+          <tr><th scope="row">Scroll or click the overview</th><td>Scroll in time or jump to a position</td></tr>
+        </table>
+      </section>
+      <section>
+        <h3>Scheduler links</h3>
+        <table>
+          <tr><th scope="row"><kbd>L</kbd></th><td>Link the current piece to the exact next piece</td></tr>
+          <tr><th scope="row"><kbd>Shift</kbd> + <kbd>L</kbd></th><td>Link the pieces on either side of a song and let any song fill the middle</td></tr>
+          <tr><th scope="row"><kbd>T</kbd></th><td>Mark what kind of piece should follow, such as an ad or news</td></tr>
+          <tr><th scope="row"><kbd>Shift</kbd> + <kbd>T</kbd></th><td>Mark what kind of piece must come before this one</td></tr>
+        </table>
+        <p>Press the same key again to remove a link. Station IDs may play between pieces linked by kind.</p>
+      </section>
+      <section>
+        <h3>Bookmarks, notes, and saving</h3>
+        <table>
+          <tr><th scope="row"><kbd>F</kbd></th><td>Bookmark the playhead</td></tr>
+          <tr><th scope="row"><kbd>[</kbd> <kbd>]</kbd></th><td>Jump to the previous or next bookmark</td></tr>
+          <tr><th scope="row"><kbd>E</kbd></th><td>Write a note at the playhead</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>Z</kbd></th><td>Undo</td></tr>
+          <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>S</kbd></th><td>Save immediately. Edits also autosave</td></tr>
+          <tr><th scope="row"><kbd>?</kbd> <kbd>H</kbd> / <kbd>Esc</kbd></th><td>Open help / close help or dismiss the current selection</td></tr>
+        </table>
+      </section>
+      <section>
+        <h3>Source timestamps and files</h3>
+        <p>Use <b>Source timestamps</b> to jump to a source marker or <b>Go to second</b> to enter a time. Open <b>More</b> to classify pieces and edit transcript cues.</p>
+        <p><b>Import SRT</b> adds cues to the current transcript. <b>Export SRT</b> downloads the edited transcript. <b>Export marking</b> saves and downloads the cuts and classifications used by the scheduler.</p>
+      </section>
+      <section>
+        <h3>Timeline legend</h3>
+        <div id="legend"></div>
+        <p>Anything inside a song piece stays with the song, including DJ talk and station IDs.</p>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+// pieces (what the remix plays). Whatever sits inside a song piece, DJ talk and IDs included, stays with that song.
+const KINDS = ["song", "dj", "ad", "id", "news", "psa", "gap"];
+const KLABEL = { song: "song", dj: "DJ (on its own)", ad: "ad", id: "station ID", news: "news", psa: "PSA", gap: "gap (nothing)" };
+const BAR = {};
+// what a transcript line is: only what the voice is, not where it belongs
+const LK = ["lyric", "dj", "ad", "id", "news", "psa", "other"];
+// sounds with no voice that you can mark on a stretch
+const SK = ["music", "bed", "other"];
+const LL = { lyric: "lyric (sung)", dj: "DJ talk", ad: "ad", id: "station ID", news: "news", psa: "PSA",
+             music: "song music, no voice", bed: "jingle / music bed", other: "other" };
+const COL = { song: "#3b8a4c", dj: "#3466a6", ad: "#a64343",
+              id: "#7b51ab", news: "#b77d28", psa: "#5d6470", gap: "#2c3037", lyric: "#3b8a4c", music: "#2b6a39",
+              bed: "#2d6b70", other: "#5d6470" };
+// rows of the picture
+const SEG = 2, SEG_H = 28, TALK = 33, LAB = 44, LAB_H = 20, ENV_TOP = 70, ENV_BOT = 236, MUS = 240, SPC = 250, LINES = 264;
+
+let D, segs, env, mus, spc;
+let lineFix = {}, labels = [], stopFix = {};      // your own: line labels, labelled stretches, music stops
+let textFix = {}, added = [], base = [];          // your own: corrected line text, lines you added; base = the transcript as it came
+let sel = 1, view = 8, center = 0, playhead = 0, dirty = false;
+let drag = null, range = null, selLabel = -1, listKey = "";
+let bookmarks = [], notes = [], history = [], ready = false, posSaved = 0, curKey = "";
+const undoStack = [];
+const audio = new Audio();
+let clip = null, playing = false, token = 0;
+
+const r2 = t => Math.round(t * 100) / 100;
+const fmt = t => {
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = (t % 60).toFixed(1).padStart(4, "0");
+  return `${h}:${String(m).padStart(2, "0")}:${s}`;
+};
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const bytes = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+const cutT = () => segs[sel].a;
+const stopAt = k => stopFix[k] ?? D.music_stops[k];
+// a line: [start, end, text, label, original label, original text, the added-line object or null, key]
+// key = its start ("471.80"); a 2nd line with the same start (the two transcription runs overlap) is "471.80#2"
+const lineKey = l => l[6] ? "+" + l[6].id : l[7];
+let baseKeys = [];
+// a label saved under the plain start also covers the later lines with that start (older saves); a deletion doesn't
+const inherited = k => { const s = k.split("#")[0]; return s !== k && lineFix[s] !== "deleted" ? lineFix[s] : undefined; };
+const pieceAt = t => segs.find(s => s.a <= t && t < s.b);
+function applyLines() {
+  D.lines = base.map((l, i) => { const k = baseKeys[i];
+      return [l[0], l[1], textFix[k] ?? l[2], lineFix[k] ?? inherited(k) ?? l[3], l[3], l[2], null, k]; })
+    .concat(added.map(x => [x.a, x.b, x.text, x.kind, x.kind, x.text, x]))
+    .sort((p, q) => p[0] - q[0]);
+  listKey = "";
+}
+const lineByKey = k => D.lines.find(l => lineKey(l) === k);
+const changed = l => l[6] ? " (added)" : l[2] !== l[5] ? " (text edited)" : "";
+const live = l => l[3] !== "deleted";                       // transcript lines you didn't delete
+const curPiece = () => Math.max(0, segs.findLastIndex(s => s.a <= playhead));
+
+async function init() {
+  const response = await fetch("data");
+  if (!response.ok) throw new Error("Could not load the station.");
+  D = await response.json();
+  for (const [time, title] of D.source_marks) {
+    $("#sourceMarks").add(new Option(`${fmt(time)} · ${title}`, time));
+  }
+  $("#sourceMarks").disabled = !D.source_marks.length;
+  $("#jumpTime").max = D.dur;
+  segs = D.segments;
+  lineFix = D.line_labels || {}; labels = D.labels || []; stopFix = D.stop_fix || {}; bookmarks = D.bookmarks || []; notes = D.notes || [];
+  textFix = D.line_text || {}; added = D.added_lines || []; base = D.lines;
+  const seen = {};
+  baseKeys = base.map(l => { const k = l[0].toFixed(2); seen[k] = (seen[k] || 0) + 1; return seen[k] === 1 ? k : `${k}#${seen[k]}`; });
+  applyLines();
+  env = new Int8Array(bytes(D.env).buffer);
+  mus = bytes(D.music); spc = bytes(D.speech);
+  document.title = `${D.name} cuts`;
+  $("#station").textContent = D.name;
+  $("#legend").innerHTML = KINDS.map(k => `<span class="tag" style="background:${COL[k]}">${KLABEL[k]}</span>`).join("") +
+    `<span style="color:#ff5b5b">│Selected cut</span><span style="color:#6fdc8c">│Checked cut</span>
+     <span style="color:#35d0e0">│Playhead</span><span style="color:#e0c050">┆Detected music stop</span>
+     <span style="color:#ffd24a">┃Manual music stop</span><span style="color:#ff6ad5">★ Bookmark</span>
+     <span style="color:#f0a040">✎ Note</span>`;
+  let pos = null;
+  try { pos = JSON.parse(localStorage.getItem(`cut-editor:${D.id}`)); } catch (e) {}
+  if (pos && pos.sel < segs.length) {                     // back where you left off
+    sel = pos.sel; center = pos.center; view = pos.view || view; playhead = pos.playhead ?? center;
+    panel(); draw();
+  } else {
+    const first = segs.findIndex((s, i) => i > 0 && !s.ok);
+    select(first > 0 ? first : 1);
+  }
+  renderSide();
+  ready = true;
+  addEventListener("resize", draw);
+}
+
+let waveformWindow, waveformPending, envOffset = 0;
+async function loadWaveform(left, right) {
+  if (D.env || waveformPending) return;
+  left = Math.max(0, Math.floor(left));
+  right = Math.min(Math.ceil(D.dur), Math.ceil(right));
+  if (left >= right || (waveformWindow && waveformWindow.start <= left && waveformWindow.end >= right)) return;
+  const start = Math.max(0, left - 30);
+  const end = Math.min(Math.ceil(D.dur), right + 30);
+  waveformPending = true;
+  const status = $("#waveformStatus");
+  status.textContent = "Loading waveform…";
+  try {
+    const response = await fetch(`waveform?from=${start}&to=${end}`);
+    if (!response.ok) throw new Error(await response.text());
+    const waveform = await response.json();
+    env = new Int8Array(bytes(waveform.env).buffer);
+    D.env_rate = waveform.env_rate;
+    envOffset = waveform.start * waveform.env_rate;
+    status.textContent = "";
+  } catch {
+    status.textContent = "Waveform unavailable";
+  } finally {
+    waveformWindow = { start, end };
+    waveformPending = false;
+    drawMain();
+  }
+}
+
+function savePos(now) {
+  if (!ready || (!now && Date.now() - posSaved < 400)) return;
+  posSaved = Date.now();
+  localStorage.setItem(`cut-editor:${D.id}`, JSON.stringify({ sel, center, view, playhead }));
+}
+function remember() {                                    // for ↶ Back
+  if (!ready) return;
+  const h = history[history.length - 1];
+  if (!h || Math.abs(h.center - center) > 1 || h.sel !== sel) { history.push({ sel, center, view }); if (history.length > 100) history.shift(); }
+}
+function goBack() {
+  const p = history.pop();
+  if (!p) return;
+  sel = Math.min(p.sel, segs.length - 1); center = p.center; view = p.view; playhead = center;
+  range = null; selLabel = -1; hidePick(); panel(); draw();
+}
+function nearestCut(t) {
+  let near = segs.length > 1 ? 1 : 0, best = Infinity;
+  for (let i = 1; i < segs.length; i++) { const d = Math.abs(segs[i].a - t); if (d < best) { best = d; near = i; } }
+  return near;
+}
+function goMark(b) {
+  remember();
+  sel = nearestCut(b.t); center = b.t; playhead = b.t; view = b.view || view;
+  range = null; selLabel = -1; hidePick(); panel(); draw();
+}
+function addMark() {
+  const t = r2(playhead);
+  if (bookmarks.some(b => Math.abs(b.t - t) < 0.5)) return;
+  edit(() => { bookmarks.push({ t, view, note: "" }); bookmarks.sort((x, y) => x.t - y.t); });
+}
+function stepMark(dir) {
+  const b = dir > 0 ? bookmarks.find(b => b.t > center + 0.5) : [...bookmarks].reverse().find(b => b.t < center - 0.5);
+  if (b) goMark(b);
+}
+function select(i, recenter = true) {
+  if (recenter) remember();
+  sel = Math.min(segs.length - 1, Math.max(1, i));
+  if (recenter) {
+    center = cutT(); range = null; selLabel = -1;
+    if (playing && clip && clip.free) seek(cutT()); else playhead = cutT();
+  }
+  hidePick(); panel(); draw();
+}
+
+function panel() {
+  const L = segs[sel - 1], R = segs[sel];
+  $("#pos").textContent = `Cut ${sel} of ${segs.length - 1}`;
+  const tag = k => `<span class="tag" style="background:${COL[k]}">${KLABEL[k]}</span>`;
+  $("#cutSum").innerHTML = L ? `<span class="muted" title="A cut is where one piece ends and the next begins. The selected one is the red line.">red line ${fmt(R.a)}:</span> ${tag(L.kind)} <span class="muted">ends,</span> ${tag(R.kind)} <span class="muted">starts</span>` +
+    (R.ok ? ` <span style="color:#6fdc8c" title="checked">✓</span>` : "") : "Position the playhead and use Add cut.";
+  $("#cutTime").textContent = L ? `${fmt(R.a)} (${R.a.toFixed(2)} s)` + (R.ok ? "  ✓ checked" : "") : "No cuts";
+  if (dirty && !$("#status").dataset.err) setStatus("saving…", "");
+  selbar();
+  curKey = ""; pieceRows();
+  listKey = ""; listLines();
+}
+
+const ptag = p => p ? `${BAR[p.kind] || p.kind.toUpperCase()} ${esc(p.name || "")}` : "";
+const SHORT = { song: "song", dj: "DJ", ad: "ad", id: "station ID", news: "news", psa: "PSA", gap: "gap" };
+const ktag = k => `<span class="tag" style="background:${COL[k]}">${KLABEL[k]}</span>`;
+const none = `<div class="muted" style="cursor:default">none yet</div>`;
+// pieces linked one after the other: [first, last] index pairs
+function chains() {
+  const out = [];
+  for (let i = 0; i < segs.length - 1; i++) {
+    if (!segs[i].link || (i > 0 && segs[i - 1].link)) continue;
+    let j = i; while (j < segs.length - 1 && segs[j].link) j++;
+    out.push([i, j]);
+  }
+  return out;
+}
+// bookmarks, notes and links on the right. Only redrawn when they change, so typing in them is never interrupted.
+function renderSide() {
+  const f = document.activeElement, fk = f && f.dataset ? (f.dataset.note ?? f.dataset.mark) : undefined;
+  const fc = fk !== undefined ? f.className : "", fpos = fk !== undefined ? f.selectionStart : 0;
+  $("#marksCount").textContent = `(${bookmarks.length})`;
+  $("#marks").innerHTML = bookmarks.length ? bookmarks.map((b, j) =>
+    `<div><span class="go" data-mark="${j}">★ ${fmt(b.t)}</span><span class="muted">${ptag(pieceAt(b.t))}</span>` +
+    `<input class="bm" data-mark="${j}" value="${esc(b.note || "")}" placeholder="what to recheck (optional)">` +
+    `<button class="bmdel" data-mark="${j}" title="Delete bookmark">×</button></div>`).join("") : none;
+  $("#notesCount").textContent = `(${notes.length})`;
+  $("#notes").innerHTML = notes.length ? notes.map((n, j) =>
+    `<div class="nrow"><div class="nh"><span class="go" data-note="${j}">✎ ${fmt(n.t)}</span><span class="muted">${ptag(pieceAt(n.t))}</span>` +
+    `<button class="ndel" data-note="${j}" title="Delete note">×</button></div>` +
+    `<textarea class="nt" data-note="${j}" rows="${Math.min(2, Math.max(1, Math.ceil(n.text.length / 60)))}">${esc(n.text)}</textarea></div>`).join("") : none;
+  const items = chains().map(([i, j]) => [segs[i].b,
+    `<div><span class="go" data-t="${segs[i].b}">🔗 ${fmt(segs[i].b)}</span><span>` +
+    segs.slice(i, j + 1).map(s => s.free ? `<span class="muted">(any ${SHORT[s.kind]})</span>` : `${ktag(s.kind)} ${esc(s.name || "")}`).join(" → ") +
+    `</span><button class="lkdel" data-i="${i}" data-j="${j}" title="Unlink these pieces">×</button></div>`])
+    .concat(segs.map((s, i) => [s, i]).filter(([s]) => s.leads).map(([s, i]) => [s.b,
+    `<div><span class="go" data-t="${s.b}">→ ${fmt(s.b)}</span><span>${ktag(s.kind)} ${esc(s.name || "")} → <span class="muted">(IDs)</span> any ${ktag(s.leads)}</span>` +
+    `<button class="lkdel" data-lead="${i}" title="Remove: any piece may follow">×</button></div>`]))
+    .concat(segs.map((s, i) => [s, i]).filter(([s]) => s.follows).map(([s, i]) => [s.a,
+    `<div><span class="go" data-t="${s.a}">← ${fmt(s.a)}</span><span>any ${ktag(s.follows)} <span class="muted">(IDs)</span> → ${ktag(s.kind)} ${esc(s.name || "")}</span>` +
+    `<button class="lkdel" data-follow="${i}" title="Remove: may play after anything">×</button></div>`]))
+    .sort((x, y) => x[0] - y[0]);
+  $("#linksCount").textContent = `(${items.length})`;
+  $("#links").innerHTML = items.length ? items.map(x => x[1]).join("") : none;
+  if (fk !== undefined && fc) {                            // keep the box you were typing in
+    const g = document.querySelector(`.${fc.split(" ")[0]}[data-${f.dataset.note !== undefined ? "note" : "mark"}="${fk}"]`);
+    if (g && g.tagName !== "SPAN") { g.focus(); try { g.setSelectionRange(fpos, fpos); } catch (e) {} }
+  }
+}
+
+// Before / Current / After: the piece under the playhead and its neighbours, to rename, relabel and link
+function pieceRows() {
+  if ($("#extra").hidden || !segs) return;
+  const c = curPiece(), key = String(c);
+  if (key === curKey) return;
+  const f = document.activeElement;
+  if (f && f.tagName === "INPUT" && $("#pieces").contains(f)) return;      // you are typing a name
+  curKey = key;
+  const row = (j, label) => {
+    const p = segs[j];
+    if (!p) return "";
+    const opts = KINDS.map(k => `<option value="${k}"${k === p.kind ? " selected" : ""}>${KLABEL[k]}</option>`).join("");
+    return `<div class="prow${j === c ? " cur" : ""}"><span class="pl">${label}</span>` +
+      `<select class="pk" data-j="${j}" style="background:${COL[p.kind]}">${opts}</select>` +
+      `<input class="pn" data-j="${j}" value="${esc(p.name || "")}" placeholder="name">` +
+      `<span class="go" data-t="${p.a}" title="Go to its start">${fmt(p.a)} – ${fmt(p.b)} · ${(p.b - p.a).toFixed(1)} s</span></div>`;
+  };
+  const join = j => {
+    if (j < 0 || j >= segs.length - 1) return "";
+    const p = segs[j], k = p.leads || leadKind(j);
+    const lead = !k || k === "gap" || k === "song" ? "" : `<button class="plead lead${p.leads ? " on" : ""}" data-j="${j}" data-k="${k}"` +
+      (p.leads ? ` style="background:${COL[k]}"` : "") +
+      ` title="After this piece comes any ${SHORT[k]}, not a fixed one; station IDs may play first (T)">` +
+      `→ then any ${SHORT[k]}${p.leads ? " (IDs may come first) · click to remove" : " (IDs may come first)"}</button>`;
+    if (isOver(j) || (j > 0 && isOver(j - 1)))                 // this song sits between two linked pieces
+      return `<div class="pjoin"><button class="pover on" data-j="${isOver(j) ? j : j - 1}" title="Shift+L">🔗 linked over the song: ` +
+        `${esc(segs[isOver(j) ? j : j - 1].name || "")} → any song → ${esc(segs[(isOver(j) ? j : j - 1) + 2].name || "")} (click to unlink)</button></div>`;
+    const over = overSong(j) ? `<button class="pover" data-j="${j}" title="These two always play together with any song between them (Shift+L)">` +
+      `🔗 link over the song to ${SHORT[segs[j + 2].kind]} “${esc((segs[j + 2].name || "").slice(0, 30))}”</button>` : "";
+    const q = segs[j + 1], fk = q.follows || followKind(j + 1);
+    const after = q.kind === "id" || q.kind === "gap" || !["ad", "news", "psa"].includes(fk) ? "" :      // after a break
+      `<button class="pfollow lead${q.follows ? " on" : ""}" data-j="${j + 1}" data-k="${fk}"` + (q.follows ? ` style="background:${COL[fk]}"` : "") +
+      ` title="The piece after this line plays only after any ${SHORT[fk]}, not a fixed one; station IDs may sit between (Shift+T)">` +
+      `after any ${SHORT[fk]} ←${q.follows ? " · click to remove" : ""}</button>`;
+    return `<div class="pjoin">${lead}<button class="plink${p.link ? " on" : ""}" data-j="${j}" title="These two always play together, in this order (L)">` +
+      `${p.link ? "🔗 always this exact piece (click to unlink)" : "🔗 always this exact piece"}</button>${over}${after}</div>`;
+  };
+  $("#pieces").innerHTML = row(c - 1, "Before") + join(c - 1) + row(c, "Current") + join(c) + row(c + 1, "After");
+}
+function toggleLink(j) {
+  if (j < 0 || j >= segs.length - 1) return;
+  edit(() => { if (segs[j].link) delete segs[j].link; else { segs[j].link = true; delete segs[j].leads; } });
+}
+// link piece j with the piece after the next song: j → any song → j+2 (e.g. an ID and the DJ talk after the song)
+const overSong = j => segs[j + 1] && segs[j + 1].kind === "song" && segs[j + 2];
+const isOver = j => overSong(j) && segs[j].link && segs[j + 1].link && segs[j + 1].free;
+function toggleOver(j) {
+  if (j < 0 || !overSong(j)) return setStatus("put the playhead on the song, or on the piece before it", "#f0a040", 3000);
+  edit(() => {
+    const m = segs[j + 1];
+    if (isOver(j)) { delete segs[j].link; delete m.link; delete m.free; }
+    else { segs[j].link = m.link = m.free = true; delete segs[j].leads; delete m.leads; }
+  });
+}
+// Shift+L on a piece links it over the song after it; on the song itself it links the two pieces around it
+const overFrom = c => segs[c] && segs[c].kind === "song" && !overSong(c) && c > 0 ? c - 1 : c;
+// "free" only means something for a piece inside a chain: drop it once the links around it are gone
+function tidy() { sel = Math.min(segs.length - 1, Math.max(1, sel)); segs.forEach((s, i) => { if (s.free && !(i > 0 && segs[i - 1].link && s.link)) delete s.free; }); }
+// "then any <kind>": after the piece, once any station IDs have played, comes some piece of that kind, not a fixed one.
+// The DJ says "time for some commercials", an ID plays, then the ads.
+function leadKind(j) {               // what the end of piece j announces: the first piece after it that isn't a station ID
+  for (let k = j + 1; k < segs.length; k++) if (segs[k].kind !== "id" && segs[k].kind !== "gap") return segs[k].kind;
+  return null;
+}
+function toggleLeads(j, kind) {
+  if (j < 0 || j >= segs.length) return;
+  if (!kind && segs[j].leads) kind = segs[j].leads;                   // T again removes it
+  kind = kind || leadKind(j);
+  if (!kind || kind === "gap" || kind === "song")
+    return setStatus("a song comes next here; click the piece's bar to choose what it announces", "#f0a040", 3000);
+  edit(() => { if (segs[j].leads === kind) delete segs[j].leads; else { segs[j].leads = kind; delete segs[j].link; } });
+}
+const idsFirst = j => segs[j + 1] && segs[j + 1].kind === "id";      // in the recording an ID sits in between
+// "after any <kind>": the piece plays only after some piece of that kind, station IDs may sit between, not after a
+// fixed one. The DJ comes back from the commercials: "And we're back. I hope you were paying attention to all those
+// commercials." It sits at the piece's start, so it stays with the start when pieces are split or joined.
+function followKind(j) {             // what plays before piece j: the first piece before it that isn't a station ID
+  for (let k = j - 1; k >= 0; k--) if (segs[k].kind !== "id" && segs[k].kind !== "gap") return segs[k].kind;
+  return null;
+}
+function toggleFollows(j, kind) {
+  if (j < 0 || j >= segs.length) return;
+  if (!kind && segs[j].follows) kind = segs[j].follows;               // Shift+T again removes it
+  kind = kind || followKind(j);
+  if (!kind || kind === "gap" || kind === "song")
+    return setStatus("a song plays before here; click the piece's bar to choose what it comes after", "#f0a040", 3000);
+  edit(() => { if (segs[j].follows === kind) delete segs[j].follows; else segs[j].follows = kind; });
+}
+const idsBefore = j => segs[j - 1] && segs[j - 1].kind === "id";
+function takeStart(dst, src) { if (src.follows) dst.follows = src.follows; else delete dst.follows; }
+// a link or a "then any …" sits at a piece's end, so it moves with the end when pieces are split or joined
+function takeEnd(dst, src) { for (const k of ["link", "leads"]) { if (src[k]) dst[k] = src[k]; else delete dst[k]; } }
+function clearEnd(s) { delete s.link; delete s.leads; }
+
+// transcript lines around what the picture shows, with a label menu on each
+function listLines() {
+  if ($("#extra").hidden || !segs) return;             // not shown, or the data isn't loaded yet
+  const a = center - Math.max(view, 20), b = center + Math.max(view, 20), key = `${Math.round(a)}:${sel}`;
+  if (key === listKey) return;
+  listKey = key;
+  const t = cutT();
+  let crossed = t < a;
+  $("#lines").innerHTML = `<div class="muted" style="cursor:default">transcript ${fmt(a)} – ${fmt(b)} (follows the picture)</div>` +
+    D.lines.filter(l => l[1] > a && l[0] < b).map(l => {
+      let pre = "";
+      if (!crossed && l[0] >= t) { crossed = true; pre = `<div class="cutline">──── cut ${fmt(t)} ────</div>`; }
+      const through = l[0] < t && t < l[1] ? "  ⚠ cut is inside this line" : "";
+      if (!live(l)) return pre + `<div data-a="${l[0]}" data-b="${l[1]}"><span class="muted">${fmt(l[0])}</span> ` +
+        `<button class="ldel" data-key="${lineKey(l)}" data-undel="1" title="Bring this line back">↺</button> <span class="gone">${esc(l[2])}</span> <span class="muted">(deleted)</span></div>`;
+      const opts = LK.map(k => `<option value="${k}"${k === l[3] ? " selected" : ""}>${LL[k]}</option>`).join("");
+      const was = (l[3] !== l[4] ? ` <span class="muted">(was ${LL[l[4]] || l[4]})</span>` : "") +
+        (changed(l) ? ` <span class="muted" title="${esc(l[6] ? "you added this line" : "was: " + l[5])}">${changed(l)}</span>` : "");
+      return pre + `<div data-a="${l[0]}" data-b="${l[1]}"><span class="muted">${fmt(l[0])}</span> ` +
+        `<button class="ldel" data-key="${lineKey(l)}" title="Delete this line (wrong transcript)">×</button> ` +
+        `<button class="ldel ledit" data-key="${lineKey(l)}" title="Edit the text of this line">✎</button> ` +
+        `<select class="lk" data-key="${lineKey(l)}" style="background:${COL[l[3]] || "#555"}">${opts}</select> ${esc(l[2])}${was}${through}</div>`;
+    }).join("") + (crossed || t > b ? "" : `<div class="cutline">──── cut ${fmt(t)} ────</div>`);
+}
+
+function selbar() {
+  const el = $("#selbar");
+  if (selLabel >= 0 && labels[selLabel]) {
+    const L = labels[selLabel];
+    el.innerHTML = `<div class="t"><b>Sound label ${fmt(L.a)} – ${fmt(L.b)} (${(L.b - L.a).toFixed(1)} s)</b>
+        <button id="labPlay">▶ Hear</button><button id="selClose" title="Esc">✕</button></div>
+      <div class="grp"><select id="labKind">${SK.map(k => `<option value="${k}"${k === L.kind ? " selected" : ""}>${LL[k]}</option>`).join("")}</select>
+        <button id="labDel" class="warn">Delete label</button></div>
+      <div class="muted">Drag its ends in the "sounds you marked" row to resize.</div>`;
+    $("#labKind").onchange = e => edit(() => L.kind = e.target.value);
+    $("#labPlay").onclick = () => playRange(L.a, L.b);
+    $("#labDel").onclick = () => edit(() => { labels.splice(selLabel, 1); selLabel = -1; });
+    $("#selClose").onclick = () => { selLabel = -1; selbar(); draw(); };
+    return placeSel(L.a, L.b);
+  }
+  if (!range) { el.hidden = true; return; }
+  const [a, b] = range;
+  const inSel = D.lines.filter(l => live(l) && l[1] > a && l[0] < b);
+  const p = pieceAt((a + b) / 2), newKind = (p && LINE_OF[p.kind]) || "dj";
+  const same = !el.hidden && el.dataset.r === `${a}:${b}`;            // same selection redrawn: keep what you typed
+  const typed = same && $("#tNew") ? { text: $("#tNew").value, kind: $("#tKind").value, focus: document.activeElement === $("#tNew") } : null;
+  el.dataset.r = `${a}:${b}`;
+  el.innerHTML = `<div class="t"><b>Selection ${fmt(a)} – ${fmt(b)} (${(b - a).toFixed(1)} s)</b>
+      <button id="rPlay">▶ Hear</button><button id="rClear" title="Esc">✕</button></div>
+    <div class="h">Make it its own piece (cuts at both ends)</div>
+    <div class="grp">${KINDS.map(k => `<button class="lab" data-p="${k}" style="background:${COL[k]}">${KLABEL[k]}</button>`).join("")}</div>
+    <div class="h">Or keep it with a song (moves that song's cut)</div>
+    <div class="grp"><button class="lab" data-j="-1" style="background:${COL.song}">◀ add to the song before</button>
+      <button class="lab" data-j="1" style="background:${COL.song}">add to the song after ▶</button></div>
+    <div class="h">Or only say what the voice in it is (no cut changes)</div>
+    <div class="grp">${LK.map(k => `<button class="lab" data-k="${k}" style="background:${COL[k]}">${LL[k]}</button>`).join("")}</div>
+    <div class="h">Or mark a sound with no voice</div>
+    <div class="grp">${SK.map(k => `<button class="lab" data-s="${k}" style="background:${COL[k]}">${LL[k]}</button>`).join("")}</div>
+    <div class="h">Transcript in the selection (edit the text, × deletes a line)</div>
+    <div class="tl">${inSel.length ? inSel.map(l => `<div class="tr"><span class="muted">${fmt(l[0])}</span>` +
+      `<span class="tag" style="background:${COL[l[3]] || "#555"}">${LL[l[3]] || l[3]}</span>` +
+      `<input class="tx" data-key="${lineKey(l)}" value="${esc(l[2])}"><button class="tdel warn" data-key="${lineKey(l)}" title="Delete this line">×</button></div>`).join("")
+      : `<div class="muted">no transcript lines here</div>`}</div>
+    ${inSel.length > 1 ? `<div class="grp"><button id="tDelAll" class="warn">Delete all ${inSel.length} lines</button></div>` : ""}
+    <div class="grp"><input id="tNew" placeholder="add a missing line over the selection: what is said">
+      <select id="tKind">${LK.map(k => `<option value="${k}"${k === newKind ? " selected" : ""}>${LL[k]}</option>`).join("")}</select>
+      <button id="tAdd" class="go">Add line</button></div>`;
+  if (typed) { $("#tNew").value = typed.text; $("#tKind").value = typed.kind; if (typed.focus) $("#tNew").focus(); }
+  el.querySelectorAll(".tx").forEach(i => i.onchange = () => { const l = lineByKey(i.dataset.key); if (l) setText(l, i.value); });
+  el.querySelectorAll(".tdel").forEach(btn => btn.onclick = () => { const l = lineByKey(btn.dataset.key); if (l) setLine(l, "deleted"); });
+  if ($("#tDelAll")) $("#tDelAll").onclick = () => edit(() => { for (const l of inSel) setLineKind(l, "deleted"); });
+  $("#tAdd").onclick = addFromSel;
+  $("#rPlay").onclick = () => playRange(a, b);
+  el.querySelectorAll("[data-p]").forEach(btn => btn.onclick = () => makePiece(a, b, btn.dataset.p));
+  el.querySelectorAll("[data-j]").forEach(btn => btn.onclick = () => joinSong(a, b, +btn.dataset.j));
+  el.querySelectorAll("[data-k]").forEach(btn => btn.onclick = () => edit(() => { relabelLinesIn(a, b, btn.dataset.k); range = null; }));
+  el.querySelectorAll("[data-s]").forEach(btn => btn.onclick = () => edit(() => {
+    const L = { a: r2(a), b: r2(b), kind: btn.dataset.s };
+    labels.push(L); labels.sort((x, y) => x.a - y.a); selLabel = labels.indexOf(L); range = null;
+  }));
+  $("#rClear").onclick = () => { range = null; selbar(); draw(); };
+  placeSel(a, b);
+}
+// put the menu beside the selection, over the loudness picture, on whichever side has room
+function placeSel(a, b) {
+  const el = $("#selbar"), c = $("#main").getBoundingClientRect(), W = c.width;
+  const X = t => (t - (center - view)) / (2 * view) * W;
+  el.hidden = false;
+  const w = el.offsetWidth, x1 = Math.min(W, X(b)), x0 = Math.max(0, X(a));
+  let left = x1 + 12 + w <= W ? x1 + 12 : x0 - 12 - w >= 0 ? x0 - 12 - w : W - w - 8;
+  el.style.left = c.left + scrollX + Math.max(8, left) + "px";
+  el.style.top = c.top + scrollY + ENV_TOP + 4 + "px";
+}
+
+const snap = () => JSON.stringify({ segs, lineFix, textFix, added, labels, stopFix, bookmarks, notes });
+function pushUndo() { undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); }
+let saveTimer = null;
+function autosave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 600); }
+function edit(fn) { pushUndo(); fn(); tidy(); dirty = true; panel(); renderSide(); draw(); autosave(); }
+function moveCut(i, t) {
+  if (i < 1) return;
+  const L = segs[i - 1], R = segs[i];
+  t = Math.min(Math.max(t, L.a + 0.05), R.b - 0.05);
+  L.b = R.a = r2(t);
+  R.ok = false;
+}
+// turn [a, b] into one piece of the given kind: cut at both ends, join anything cut inside it
+function splitAt(t) {
+  const i = segs.findIndex(s => s.a + 0.05 < t && t < s.b - 0.05);
+  if (i >= 0) { const s = segs[i], n = { ...s, a: r2(t), ok: false }; delete n.follows; s.b = n.a; clearEnd(s); segs.splice(i + 1, 0, n); }
+}
+function makePiece(a, b, kind) {
+  edit(() => {
+    splitAt(a); splitAt(b);
+    const first = segs.findIndex(s => s.a > a - 0.06);
+    let last = first;
+    while (last + 1 < segs.length && segs[last + 1].a < b - 0.05) last++;
+    const p = segs[first];
+    p.b = segs[last].b; takeEnd(p, segs[last]); segs.splice(first + 1, last - first);
+    setPieceKind(p, kind); p.ok = false;
+    if (kind !== "song") { p.name = KLABEL[kind]; delete p.song; }
+    sel = Math.max(1, first); range = null;
+  });
+}
+// make [a, b] part of the song before (dir -1) or after (dir 1); refuses if another piece sits in between
+function joinSong(a, b, dir) {
+  const i = dir < 0 ? segs.findLastIndex(s => s.kind === "song" && s.a < a) : segs.findIndex(s => s.kind === "song" && s.b > b);
+  if (i < 0) return alert(`There is no song ${dir < 0 ? "before" : "after"} the selection.`);
+  const song = segs[i], lo = dir < 0 ? song.b : b, hi = dir < 0 ? a : song.a;
+  if ((dir < 0 && b <= song.b + 0.05) || (dir > 0 && a >= song.a - 0.05)) return alert("The selection is already inside that song.");
+  const between = segs.filter(s => s.kind !== "gap" && Math.min(s.b, hi) - Math.max(s.a, lo) > 0.5);
+  if (between.length) return alert(`Can't: the ${KLABEL[between[0].kind]} piece "${between[0].name}" sits between the selection and the song. ` +
+                                    "Select from the song's edge, or make that piece part of the selection's own piece first.");
+  edit(() => {
+    if (dir < 0) {
+      splitAt(b);
+      let k = i; while (k + 1 < segs.length && segs[k + 1].a < b - 0.05) k++;
+      song.b = segs[k].b; takeEnd(song, segs[k]);
+      segs.splice(i + 1, k - i); sel = Math.min(i + 1, segs.length - 1);
+    } else {
+      splitAt(a);
+      const k = segs.findIndex(s => s.a > a - 0.06);
+      song.a = segs[k].a; takeStart(song, segs[k]); segs.splice(k, i - k); sel = Math.max(1, k);
+    }
+    segs[sel].ok = false; range = null;
+  });
+}
+// lines under a piece take its kind, so a whole ad is relabelled in one go
+const LINE_OF = { ad: "ad", psa: "psa", news: "news", id: "id", dj: "dj" };
+function relabelLinesIn(a, b, k) {
+  if (!k) return;
+  for (const l of D.lines) {
+    const m = (l[0] + l[1]) / 2;
+    if (a <= m && m < b && live(l)) setLineKind(l, k, true);
+  }
+  applyLines();
+}
+function setPieceKind(p, kind) { p.kind = kind; p.user_kind = true; relabelLinesIn(p.a, p.b, LINE_OF[kind]); }
+// a line's label, or "deleted"; a line you added is removed outright
+function setLineKind(l, kind, later) {
+  if (l[6]) { if (kind === "deleted") { const i = added.indexOf(l[6]); if (i >= 0) added.splice(i, 1); } else l[6].kind = kind; }
+  else { const key = lineKey(l); if (kind === (inherited(key) ?? l[4])) delete lineFix[key]; else lineFix[key] = kind; }
+  if (!later) applyLines();
+}
+function setLine(l, kind) { edit(() => setLineKind(l, kind)); }
+// correct what a line says; an empty text deletes the line
+function setText(l, text) {
+  text = text.replace(/\s+/g, " ").trim();
+  if (text === l[2]) return;
+  if (!text) return setLine(l, "deleted");
+  edit(() => {
+    if (l[6]) l[6].text = text;
+    else { const key = lineKey(l); if (text === l[5]) delete textFix[key]; else textFix[key] = text; }
+    applyLines();
+  });
+}
+function addFromSel() {
+  const text = $("#tNew").value.replace(/\s+/g, " ").trim();
+  if (!text || !range) return;
+  const [a, b] = range, kind = $("#tKind").value;
+  $("#tNew").value = "";
+  edit(() => { added.push({ id: Date.now().toString(36), a: r2(a), b: r2(b), text, kind }); applyLines(); });
+}
+
+// ---------- drawing ----------
+function setup(c) {
+  const dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  return [g, W, H];
+}
+function draw() {
+  drawOverview(); drawMain(); listLines(); pieceRows(); savePos();
+  $("#clock").textContent = `${fmt(playhead)}  ${(playhead - cutT() >= 0 ? "+" : "") + (playhead - cutT()).toFixed(2)} s from cut`;
+  document.querySelectorAll("[data-zoom]").forEach(b => b.classList.toggle("on", +b.dataset.zoom === view));
+}
+
+function drawOverview() {
+  const [g, W] = setup($("#overview"));
+  const X = t => t / D.dur * W;
+  for (const s of segs) { g.fillStyle = COL[s.kind]; g.fillRect(X(s.a), 4, Math.max(1, X(s.b) - X(s.a)), 16); }
+  for (const s of segs.slice(1)) if (s.ok) { g.fillStyle = "#6fdc8c"; g.fillRect(X(s.a), 21, 1.5, 8); }
+  g.fillStyle = "#ff6ad5"; for (const b of bookmarks) g.fillRect(X(b.t) - 1, 0, 3, 10);
+  g.fillStyle = "#f0a040"; for (const n of notes) g.fillRect(X(n.t) - 1, 20, 3, 10);
+  g.strokeStyle = "#fff"; g.lineWidth = 1.5;
+  g.strokeRect(X(center - view), 1, Math.max(3, X(center + view) - X(center - view)), 27);
+}
+
+function textIn(g, text, x0, x1, y) {
+  if (x1 - x0 < 12) return;
+  g.save(); g.beginPath(); g.rect(x0 + 3, y - 12, x1 - x0 - 6, 16); g.clip(); g.fillText(text, x0 + 5, y); g.restore();
+}
+function lineRow(i) { return LINES + (i % 2) * 44; }
+
+function drawMain() {
+  const [g, W, H] = setup($("#main"));
+  const t0 = center - view, t1 = center + view, X = t => (t - t0) / (t1 - t0) * W;
+  g.font = "12px system-ui";
+  // pieces
+  for (const s of segs) if (s.b > t0 && s.a < t1) {
+    const x0 = Math.max(0, X(s.a)), x1 = Math.min(W, X(s.b));
+    g.fillStyle = COL[s.kind]; g.fillRect(x0, SEG, x1 - x0, SEG_H);
+    let xt = x0;
+    if (s.follows) {                                       // "after any …": a tag at the start of the piece
+      const i = segs.indexOf(s), txt = `after any ${SHORT[s.follows]}${idsBefore(i) ? " + ID" : ""}`;
+      g.font = "bold 11px system-ui";
+      const w = g.measureText(txt).width + 10, x = x0 + (i > 0 && segs[i - 1].link ? 16 : 3);
+      if (x1 - x > w + 4) {
+        g.fillStyle = COL[s.follows]; g.beginPath(); g.roundRect(x, SEG + 5, w, 18, 4); g.fill();
+        g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.stroke(); g.fillStyle = "#fff"; g.fillText(txt, x + 5, SEG + 18);
+        xt = x + w;
+      }
+      g.font = "12px system-ui";
+    }
+    g.fillStyle = "#fff"; textIn(g, `${BAR[s.kind] || s.kind.toUpperCase()}  ${s.name || ""}`, xt, x1, SEG + 18);
+  }
+  // links: a white band under linked pieces and a chain on the cut between them
+  segs.forEach((s, i) => {
+    if (!s.link || i + 1 >= segs.length) return;
+    const n = segs[i + 1];
+    if (n.b < t0 || s.a > t1) return;
+    const band = (p, alpha) => { g.fillStyle = `rgba(255,255,255,${alpha})`; g.fillRect(Math.max(0, X(p.a)), SEG + SEG_H - 4, Math.min(W, X(p.b)) - Math.max(0, X(p.a)), 4); };
+    band(s, s.free ? 0.35 : 0.9); band(n, n.free ? 0.35 : 0.9);
+    if (n.free && n.a + 1 < t1 && n.b > t0) {
+      // at the right end of the song, clear of its name on the left and the 🔗 on the next cut
+      g.font = "bold 11px system-ui"; const txt = "🔗 any song here", w = g.measureText(txt).width + 10;
+      const x = Math.min(W, X(n.b) - 18) - w - 4;
+      if (x > Math.max(0, X(n.a)) + 200) {
+        g.fillStyle = "rgba(0,0,0,0.55)"; g.beginPath(); g.roundRect(x, SEG + 5, w, 18, 4); g.fill(); g.fillStyle = "#fff"; g.fillText(txt, x + 5, SEG + 18);
+      }
+    }
+    if (n.a > t0 && n.a < t1) {
+      g.fillStyle = "#fff"; g.beginPath(); g.roundRect(X(n.a) - 13, SEG + 5, 26, 18, 4); g.fill();
+      g.font = "12px system-ui"; g.fillText("🔗", X(n.a) - 8, SEG + 19);
+    }
+  });
+  // "then any …": a tag at the end of the piece
+  for (const s of segs) {
+    if (!s.leads || s.b < t0 || s.b > t1 + view) continue;
+    g.font = "bold 11px system-ui";
+    const i = segs.indexOf(s), txt = (idsFirst(i) ? "→ ID… then any " : "→ any ") + SHORT[s.leads];
+    const w = g.measureText(txt).width + 10, x = Math.min(X(s.b), W) - w - 3;
+    g.fillStyle = COL[s.leads]; g.beginPath(); g.roundRect(x, SEG + 5, w, 18, 4); g.fill();
+    g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.stroke(); g.fillStyle = "#fff"; g.fillText(txt, x + 5, SEG + 18);
+  }
+  g.font = "12px system-ui";
+  // sounds you marked
+  g.fillStyle = "#1b1e23"; g.fillRect(0, LAB, W, LAB_H);
+  g.font = "11px system-ui"; g.fillStyle = "#5c6370"; g.fillText("sounds you marked (no voice)", 4, LAB + 14);
+  labels.forEach((L, j) => {
+    if (L.b < t0 || L.a > t1) return;
+    const x0 = X(L.a), x1 = X(L.b);
+    g.fillStyle = COL[L.kind]; g.fillRect(x0, LAB, Math.max(2, x1 - x0), LAB_H);
+    g.fillStyle = "#fff"; textIn(g, LL[L.kind], x0, x1, LAB + 14);
+    g.fillRect(x0, LAB, 2, LAB_H); g.fillRect(x1 - 2, LAB, 2, LAB_H);
+    if (j === selLabel) { g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(x0, LAB, x1 - x0, LAB_H); }
+  });
+  // loudness
+  const lo = -45, hi = 20, Y = db => ENV_BOT - (Math.min(Math.max(db, lo), hi) - lo) / (hi - lo) * (ENV_BOT - ENV_TOP);
+  g.fillStyle = "#1b1e23"; g.fillRect(0, ENV_TOP, W, ENV_BOT - ENV_TOP);
+  g.fillStyle = "#9aa3b2";
+  loadWaveform(t0, t1);
+  const r = D.env_rate;
+  for (let x = 0; x < W; x++) {
+    const fa = Math.floor((t0 + x / W * (t1 - t0)) * r) - envOffset, fb = Math.max(fa + 1, Math.floor((t0 + (x + 1) / W * (t1 - t0)) * r) - envOffset);
+    let m = -128;
+    for (let f = Math.max(fa, 0); f < Math.min(fb, env.length); f++) if (env[f] > m) m = env[f];
+    if (m > -128) { const y = Y(m); g.fillRect(x, y, 1, ENV_BOT - y); }
+  }
+  g.font = "10px system-ui";
+  for (const db of [-40, -20, 0]) { g.fillStyle = "#3a3f48"; g.fillRect(0, Y(db), W, 1); g.fillStyle = "#6b7280"; g.fillText(`${db} dB`, 3, Y(db) - 2); }
+  const step = [0.5, 1, 2, 5, 10, 30, 60].find(s => (2 * view) / s <= 14);
+  for (let t = Math.ceil(t0 / step) * step; t < t1; t += step) {
+    g.fillStyle = "#4a505b"; g.fillRect(X(t), ENV_TOP, 1, 6); g.fillStyle = "#8b919c"; g.fillText(fmt(t), X(t) + 3, ENV_TOP + 10);
+  }
+  // detectors
+  const lane = (arr, y, color, label) => {
+    g.fillStyle = "#1b1e23"; g.fillRect(0, y, W, 8);
+    for (let x = 0; x < W; x++) {
+      const f = Math.floor((t0 + (x + 0.5) / W * (t1 - t0)) * D.det_rate);
+      if (f >= 0 && f < arr.length && arr[f] > 0) { g.globalAlpha = arr[f] / 100; g.fillStyle = color; g.fillRect(x, y, 1, 8); }
+    }
+    g.globalAlpha = 1; g.fillStyle = "#8b919c"; g.fillText(label, W - 90, y + 7);
+  };
+  lane(mus, MUS, "#57b06b", "music (detector)"); lane(spc, SPC, "#6aa8e8", "speech (detector)");
+  // transcript lines
+  D.lines.forEach((l, i) => {
+    if (l[1] < t0 || l[0] > t1 || !live(l)) return;
+    const y = lineRow(i), x0 = X(l[0]), x1 = X(l[1]);
+    g.globalAlpha = 0.85; g.fillStyle = COL[l[3]] || "#555"; g.fillRect(x0, y, Math.max(2, x1 - x0), 40); g.globalAlpha = 1;
+    g.save(); g.beginPath(); g.rect(x0, y, x1 - x0, 40); g.clip(); g.fillStyle = "#fff"; g.font = "11px system-ui";
+    g.fillText((LL[l[3]] || l[3]) + (l[6] ? " + added" : l[3] !== l[4] || l[2] !== l[5] ? " ✎" : ""), x0 + 3, y + 12);
+    let line = "", yy = y + 25;
+    for (const w of l[2].split(" ")) { if (g.measureText(line + w).width > x1 - x0 - 6 && line) { g.fillText(line, x0 + 3, yy); yy += 12; line = ""; } line += w + " "; }
+    g.fillText(line, x0 + 3, yy); g.restore();
+  });
+  // selection
+  if (range) { g.fillStyle = "rgba(255,255,255,0.13)"; g.fillRect(X(range[0]), 0, X(range[1]) - X(range[0]), H);
+               g.fillStyle = "#fff"; g.fillRect(X(range[0]), 0, 1, H); g.fillRect(X(range[1]), 0, 1, H); }
+  // markers
+  const vline = (x, color, width, dash) => { g.setLineDash(dash || []); g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); g.setLineDash([]); };
+  g.font = "11px system-ui";
+  D.music_stops.forEach((_, k) => {
+    const m = stopAt(k), mine = stopFix[k] !== undefined;
+    if (m < t0 || m > t1) return;
+    vline(X(m), mine ? "#ffd24a" : "#e0c050", mine ? 2.5 : 1, mine ? [] : [5, 3]);
+    g.fillStyle = mine ? "#ffd24a" : "#e0c050"; g.fillText(mine ? "music stops (yours)" : "music stops (my guess)", X(m) + 4, ENV_TOP + 24);
+  });
+  for (let i = 1; i < segs.length; i++) {
+    const t = segs[i].a; if (t < t0 || t > t1) continue;
+    vline(X(t), i === sel ? "#ff5b5b" : segs[i].ok ? "#6fdc8c" : "#e8eaed", i === sel ? 2.5 : 1.2);
+  }
+  for (const b of bookmarks) if (b.t > t0 && b.t < t1) {
+    vline(X(b.t), "#ff6ad5", 1, [2, 3]);
+    g.fillStyle = "#ff6ad5"; g.beginPath(); g.moveTo(X(b.t) - 6, 0); g.lineTo(X(b.t) + 6, 0); g.lineTo(X(b.t), 9); g.fill();
+    if (b.note) { g.font = "11px system-ui"; g.fillText("★ " + b.note, X(b.t) + 5, ENV_TOP + 38); }
+  }
+  for (const n of notes) if (n.t > t0 && n.t < t1) {
+    vline(X(n.t), "#f0a040", 1, [4, 3]);
+    g.fillStyle = "#f0a040"; g.font = "11px system-ui";
+    g.fillText("✎ " + (n.text.length > 70 ? n.text.slice(0, 68) + "…" : n.text), X(n.t) + 5, ENV_TOP + 52);
+  }
+  vline(X(playhead), "#35d0e0", 1.5);
+}
+
+// ---------- audio ----------
+async function fetchClip(a, b) {
+  a = Math.max(0, a); b = Math.min(D.dur, b);
+  const r = await fetch(`clip?a=${a.toFixed(3)}&b=${b.toFixed(3)}`);
+  return { a, b, url: URL.createObjectURL(await r.blob()) };
+}
+async function playRange(a, b, free = false) {
+  const my = ++token;
+  audio.pause();
+  const c = await fetchClip(a, b);
+  if (my !== token) { URL.revokeObjectURL(c.url); return; }
+  if (clip) URL.revokeObjectURL(clip.url);
+  clip = c; clip.free = free;
+  audio.src = clip.url;
+  await audio.play();
+  playing = true; $("#play").textContent = "⏸ Pause";
+  requestAnimationFrame(tick);
+}
+// the red line follows the playhead: it is the cut nearest to it (when you play, skip or click)
+function follow() { const n = nearestCut(playhead); if (n !== sel) { sel = n; panel(); } }
+// put the playhead at t; while playing it plays on from there
+function seek(t) {
+  t = Math.min(Math.max(0, t), D.dur - 0.1);
+  playhead = t;
+  if (t > center + view * 0.95 || t < center - view * 0.95) center = t + view * 0.5;
+  if (playing) {
+    if (clip && clip.free && t >= clip.a && t < clip.b - 0.5) audio.currentTime = t - clip.a;
+    else playRange(t, t + 60, true);
+  }
+}
+// ← → jump the playhead 5 s like a player
+function skip(dt) { seek((playing && clip ? clip.a + audio.currentTime : playhead) + dt); follow(); draw(); }
+function pause() { token++; audio.pause(); playing = false; $("#play").textContent = "▶ Play"; draw(); }
+function tick() {
+  if (!playing || !clip) return;
+  playhead = clip.a + audio.currentTime;
+  if (playhead > center + view * 0.95 || playhead < center - view) center = playhead + view * 0.7;
+  if (clip.free) follow();                        // not while hearing a cut, or the red line would jump away
+  if (clip.free && !clip.next && clip.b - playhead < 6 && clip.b < D.dur) clip.next = fetchClip(clip.b, clip.b + 60);
+  draw(); requestAnimationFrame(tick);
+}
+audio.onended = async () => {
+  if (clip && clip.free && clip.next) {
+    const my = token, c = await clip.next;
+    if (my !== token) return;
+    URL.revokeObjectURL(clip.url); clip = c; clip.free = true; audio.src = c.url; await audio.play(); requestAnimationFrame(tick);
+  } else { playing = false; $("#play").textContent = "▶ Play"; if (clip) playhead = clip.b; draw(); }
+};
+
+// ---------- label menu for a transcript line ----------
+function hidePick() { const t = $("#pickText"); if (t && !$("#pick").hidden) t.blur(); $("#pick").hidden = true; }
+function openPick(l, x, y) {
+  const p = $("#pick");
+  p.innerHTML = `<div class="t"><b>${fmt(l[0])} – ${fmt(l[1])}</b>${l[6] ? " (you added it)" : ""}` +
+    `${l[3] !== l[4] ? `<br><span class="muted">label was ${LL[l[4]] || l[4]}</span>` : ""}` +
+    `${!l[6] && l[2] !== l[5] ? `<br><span class="muted">text was: ${esc(l[5])}</span>` : ""}</div>` +
+    `<textarea id="pickText" rows="3" title="Enter saves; empty deletes the line">${esc(l[2])}</textarea>` +
+    LK.map(k => `<button class="lab" data-k="${k}" style="background:${COL[k]}">${k === l[3] ? "● " : ""}${LL[k]}</button>`).join("") +
+    `<button id="pickHear">Hear this line</button><button id="pickDel" class="warn">Delete this line (wrong transcript)</button>` +
+    `<button id="pickClose">Close</button>`;
+  p.querySelectorAll(".lab").forEach(b => b.onclick = () => { setLine(l, b.dataset.k); hidePick(); });
+  $("#pickDel").onclick = () => { setLine(l, "deleted"); hidePick(); };
+  $("#pickText").onchange = e => setText(l, e.target.value);     // on Enter, or when the menu closes
+  $("#pickHear").onclick = () => playRange(l[0], l[1] + 0.3);
+  showPick(x, y);
+}
+function showPick(x, y) {
+  const p = $("#pick");
+  $("#pickClose").onclick = hidePick;
+  p.hidden = false;
+  const r = p.getBoundingClientRect();
+  p.style.left = Math.min(x, innerWidth - r.width - 8) + "px";
+  p.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + "px";
+}
+// menu for a whole piece (click its bar): change its kind, its lines follow
+function openPiecePick(j, x, y) {
+  const s = segs[j], p = $("#pick");
+  p.innerHTML = `<div class="t"><b>${esc(BAR[s.kind] || s.kind.toUpperCase())}</b> ${esc(s.name || "")}<br>` +
+    `<span class="muted">${fmt(s.a)} – ${fmt(s.b)} (${(s.b - s.a).toFixed(1)} s). Change the whole piece to:</span></div>` +
+    KINDS.map(k => `<button class="lab" data-k="${k}" style="background:${COL[k]}">${k === s.kind ? "● " : ""}${KLABEL[k]}</button>`).join("") +
+    (j > 0 ? `<button id="pickLinkP">${segs[j - 1].link ? "🔗 Unlink from the piece before" : "🔗 Link with the piece before"}</button>` : "") +
+    (j < segs.length - 1 ? `<button id="pickLinkN">${s.link ? "🔗 Unlink from the piece after" : "🔗 Link with the piece after"}</button>` : "") +
+    (overSong(j) ? `<button id="pickOver">${isOver(j) ? "🔗 Unlink over the song" : `🔗 Link over the song with ${SHORT[segs[j + 2].kind]} “${esc((segs[j + 2].name || "").slice(0, 30))}”`}</button>` : "") +
+    `<div class="t muted" style="margin-top:6px">After this piece (station IDs may come first) comes any:</div><div class="grp" style="flex-wrap:wrap">` +
+    ["ad", "news", "psa", "id", "dj", "song"].map(k => `<button class="lab" data-lead="${k}" style="background:${COL[k]}">` +
+      `${s.leads === k ? "● " : ""}${SHORT[k]}</button>`).join("") + `</div>` +
+    `<div class="t muted" style="margin-top:6px">This piece plays only after any (station IDs may sit between):</div><div class="grp" style="flex-wrap:wrap">` +
+    ["ad", "news", "psa", "dj"].map(k => `<button class="lab" data-follow="${k}" style="background:${COL[k]}">` +
+      `${s.follows === k ? "● " : ""}${SHORT[k]}</button>`).join("") + `</div>` +
+    `<button id="pickHear">Hear its first 8 s</button><button id="pickClose">Close</button>`;
+  p.querySelectorAll(".lab[data-k]").forEach(b => b.onclick = () => { edit(() => setPieceKind(segs[j], b.dataset.k)); hidePick(); });
+  p.querySelectorAll(".lab[data-lead]").forEach(b => b.onclick = () => { toggleLeads(j, b.dataset.lead); hidePick(); });
+  p.querySelectorAll(".lab[data-follow]").forEach(b => b.onclick = () => { toggleFollows(j, b.dataset.follow); hidePick(); });
+  if ($("#pickLinkP")) $("#pickLinkP").onclick = () => { toggleLink(j - 1); hidePick(); };
+  if ($("#pickLinkN")) $("#pickLinkN").onclick = () => { toggleLink(j); hidePick(); };
+  if ($("#pickOver")) $("#pickOver").onclick = () => { toggleOver(j); hidePick(); };
+  $("#pickHear").onclick = () => playRange(s.a, Math.min(s.b, s.a + 8));
+  showPick(x, y);
+}
+addEventListener("mousedown", e => { if (!$("#pick").hidden && !e.target.closest("#pick")) hidePick(); }, true);
+// menu for your own music stop (click its yellow line): remove it
+function openStopPick(k, x, y) {
+  const p = $("#pick");
+  p.innerHTML = `<div class="t"><b>Music stops (yours)</b> ${fmt(stopAt(k))}<br><span class="muted">my guess: ${fmt(D.music_stops[k])}</span></div>` +
+    `<button id="stopDel" class="warn">Remove yours (back to my guess)</button><button id="pickClose">Close</button>`;
+  $("#stopDel").onclick = () => { edit(() => delete stopFix[k]); hidePick(); };
+  showPick(x, y);
+}
+
+// ---------- mouse on the picture ----------
+const box = () => $("#main").getBoundingClientRect();
+const tAt = e => { const r = box(); return center - view + (e.clientX - r.left) / r.width * 2 * view; };
+function lineHit(t, y) {
+  return D.lines.find((l, i) => live(l) && l[0] <= t && t <= l[1] && y >= lineRow(i) && y <= lineRow(i) + 40);
+}
+$("#main").addEventListener("mousedown", e => {
+  e.preventDefault();
+  const t = tAt(e), y = e.clientY - box().top, tol = 7 / box().width * 2 * view;
+  if (y >= LAB && y <= LAB + LAB_H) {                     // your labels row: grab an end, or pick a label
+    for (let j = 0; j < labels.length; j++) for (const edge of ["a", "b"]) {
+      if (Math.abs(labels[j][edge] - t) < tol) { pushUndo(); drag = { type: "label", j, edge }; selLabel = j; range = null; panel(); draw(); return; }
+    }
+    const j = labels.findIndex(L => L.a <= t && t <= L.b);
+    if (j >= 0) { selLabel = j; range = null; panel(); draw(); return; }
+  }
+  let ci = -1, cd = 1e9, sk = -1, sd = 1e9;
+  for (let i = 1; i < segs.length; i++) { const d = Math.abs(segs[i].a - t); if (d < cd) { cd = d; ci = i; } }
+  D.music_stops.forEach((_, k) => { const d = Math.abs(stopAt(k) - t); if (d < sd) { sd = d; sk = k; } });
+  if (cd < tol && cd <= sd) { if (ci !== sel) select(ci, false); pushUndo(); drag = { type: "cut", i: ci }; return; }
+  if (sd < tol) { pushUndo(); drag = { type: "stop", k: sk, t0: t, x0: e.clientX, cx: e.clientX, cy: e.clientY, moved: false }; return; }
+  drag = { type: "range", t0: t, y0: y, x0: e.clientX, cx: e.clientX, cy: e.clientY, moved: false };
+});
+addEventListener("mousemove", e => {
+  if (!drag) return;
+  const t = tAt(e);
+  if (drag.type === "cut") moveCut(drag.i, t);
+  else if (drag.type === "stop") { if (Math.abs(e.clientX - drag.x0) > 3) drag.moved = true; if (drag.moved) stopFix[drag.k] = r2(t); }
+  else if (drag.type === "label") {
+    const L = labels[drag.j];
+    if (drag.edge === "a") L.a = r2(Math.min(t, L.b - 0.05)); else L.b = r2(Math.max(t, L.a + 0.05));
+  } else if (drag.type === "range") {
+    if (Math.abs(e.clientX - drag.x0) > 4) drag.moved = true;
+    if (drag.moved) { range = [r2(Math.min(drag.t0, t)), r2(Math.max(drag.t0, t))]; selLabel = -1; }
+  }
+  if (drag.type !== "range" && (drag.type !== "stop" || drag.moved)) dirty = true;
+  draw();
+});
+addEventListener("mouseup", () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.type === "range") {
+    if (!d.moved) {
+      seek(d.t0); range = null; selLabel = -1;
+      const l = lineHit(d.t0, d.y0);
+      const j = d.y0 >= SEG && d.y0 <= SEG + SEG_H ? segs.findIndex(s => s.a <= d.t0 && d.t0 < s.b) : -1;
+      if (j >= 0) { sel = Math.max(1, j); panel(); openPiecePick(j, d.cx + 8, d.cy + 8); }
+      else { follow(); if (l) openPick(l, d.cx + 8, d.cy + 8); }
+    }
+    selbar(); draw(); return;
+  }
+  if (d.type === "stop" && !d.moved) {                   // a click on a music-stop line, not a drag
+    undoStack.pop(); seek(d.t0); follow();
+    if (stopFix[d.k] !== undefined) openStopPick(d.k, d.cx + 8, d.cy + 8);
+    draw(); return;
+  }
+  if (d.type === "label") labels.sort((x, y) => x.a - y.a);
+  panel(); draw(); autosave();
+});
+$("#main").addEventListener("wheel", e => { e.preventDefault(); hidePick(); center += (e.deltaY || e.deltaX) / 400 * view; draw(); }, { passive: false });
+$("#overview").addEventListener("mousedown", e => {
+  const r = e.target.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * D.dur;
+  select(nearestCut(t));
+});
+
+// ---------- buttons ----------
+const nextWhere = f => {
+  for (let k = 1; k < segs.length; k++) { const i = (sel - 1 + k) % (segs.length - 1) + 1; if (f(segs[i])) return select(i); }
+};
+$("#prev").onclick = () => select(sel - 1);
+$("#next").onclick = () => select(sel + 1);
+const nextOpen = () => nextWhere(s => !s.ok);
+$("#back").onclick = goBack;
+function showHelp(on) {
+  const help = $("#help");
+  if (on && !help.open) help.showModal();
+  if (!on && help.open) help.close();
+}
+$("#helpBtn").onclick = () => showHelp(true);
+$("#helpClose").onclick = () => showHelp(false);
+$("#help").addEventListener("click", e => {
+  if (e.target === e.currentTarget) showHelp(false);
+});
+function showMore(on) {
+  $("#extra").hidden = !on; $("#more").textContent = on ? "Less ▴" : "More ▾";
+  localStorage.setItem("cut-editor:more", on ? "1" : "0"); listKey = ""; listLines(); curKey = ""; pieceRows();
+}
+$("#more").onclick = () => showMore($("#extra").hidden);
+for (const id of ["marksBox", "notesBox", "linksBox"]) {
+  const d = $("#" + id), k = `cut-editor:${id}`;
+  if (localStorage.getItem(k) === "0") d.open = false;
+  d.addEventListener("toggle", () => localStorage.setItem(k, d.open ? "1" : "0"));
+}
+showMore(localStorage.getItem("cut-editor:more") === "1");
+$("#mark").onclick = addMark;
+$("#marks").addEventListener("click", e => {
+  const del = e.target.closest(".bmdel");
+  if (del) return edit(() => bookmarks.splice(+del.dataset.mark, 1));
+  const d = e.target.closest(".go");
+  if (d) goMark(bookmarks[+d.dataset.mark]);
+});
+$("#notes").addEventListener("click", e => {
+  const del = e.target.closest(".ndel");
+  if (del) return edit(() => notes.splice(+del.dataset.note, 1));
+  const d = e.target.closest(".go");
+  if (d) goMark({ t: notes[+d.dataset.note].t });
+});
+$("#notes").addEventListener("change", e => {
+  const a = e.target.closest(".nt"); if (!a) return;
+  const j = +a.dataset.note, v = a.value.trim();
+  if (v === notes[j].text) return;
+  edit(() => { if (v) notes[j].text = v; else notes.splice(j, 1); });   // emptying a note deletes it
+});
+$("#links").addEventListener("click", e => {
+  const del = e.target.closest(".lkdel");
+  if (del && del.dataset.lead !== undefined) return edit(() => delete segs[+del.dataset.lead].leads);
+  if (del && del.dataset.follow !== undefined) return edit(() => delete segs[+del.dataset.follow].follows);
+  if (del) return edit(() => { for (let k = +del.dataset.i; k <= +del.dataset.j; k++) { if (k < +del.dataset.j) delete segs[k].link; delete segs[k].free; } });
+  const d = e.target.closest(".go");
+  if (d) goMark({ t: +d.dataset.t });
+});
+$("#pieces").addEventListener("change", e => {
+  const j = +e.target.dataset.j, v = e.target.value;
+  if (e.target.classList.contains("pk")) { e.target.blur(); edit(() => setPieceKind(segs[j], v)); }
+  else if (e.target.classList.contains("pn") && v !== (segs[j].name || "")) edit(() => segs[j].name = v);
+});
+$("#pieces").addEventListener("click", e => {
+  const b = e.target.closest(".plink"); if (b) return toggleLink(+b.dataset.j);
+  const o = e.target.closest(".pover"); if (o) return toggleOver(+o.dataset.j);
+  const t = e.target.closest(".plead"); if (t) return toggleLeads(+t.dataset.j, t.dataset.k);
+  const f = e.target.closest(".pfollow"); if (f) return toggleFollows(+f.dataset.j, f.dataset.k);
+  const g = e.target.closest(".go"); if (g) { remember(); seek(+g.dataset.t); center = playhead + view * 0.5; follow(); draw(); }
+});
+$("#marks").addEventListener("change", e => {
+  const i = e.target.closest(".bm"); if (!i) return;
+  edit(() => bookmarks[+i.dataset.mark].note = i.value.trim());
+});
+addEventListener("beforeunload", () => savePos(true));
+// zoom around the playhead: it ends up in the middle
+document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => {
+  view = +b.dataset.zoom; center = playing && clip ? clip.a + audio.currentTime : playhead; draw();
+});
+document.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => edit(() => { moveCut(sel, cutT() + +b.dataset.nudge); center = cutT(); }));
+$("#play").onclick = () => playing ? pause() : playRange(playhead, playhead + 60, true);
+const hearEnd = () => playRange(cutT() - 4, cutT());          // A, S, D: 4 s around the red line
+const hearStart = () => playRange(cutT(), cutT() + 4);
+const hearSwitch = () => playRange(cutT() - 4, cutT() + 4);
+$("#toPlayhead").onclick = () => edit(() => moveCut(sel, playhead));
+$("#addCut").onclick = () => {
+  const i = segs.findIndex(s => s.a + 0.05 < playhead && playhead < s.b - 0.05);
+  if (i < 0) return;
+  edit(() => { const s = segs[i], n = { ...s, a: r2(playhead), ok: false }; delete n.follows; s.b = n.a; clearEnd(s); segs.splice(i + 1, 0, n); sel = i + 1; });
+};
+$("#delCut").onclick = () => {
+  if (!sel) return;
+  edit(() => {
+    const L = segs[sel - 1], R = segs[sel];
+    L.b = R.b; takeEnd(L, R);
+    segs.splice(sel, 1); sel = Math.min(sel, segs.length - 1);
+  });
+};
+// a note is its own item at the playhead: as many as you like, never tied to a cut
+function sendNote() {
+  const v = $("#note").value.trim();
+  if (!v) return;
+  const t = r2(playing && clip ? clip.a + audio.currentTime : playhead);
+  edit(() => { notes.push({ t, text: v }); notes.sort((x, y) => x.t - y.t); });
+  $("#note").value = ""; $("#note").blur();
+}
+function focusNote() {
+  if ($("#extra").hidden) showMore(true);
+  $("#notesBox").open = true; $("#note").focus();
+}
+$("#sendNote").onclick = sendNote;
+$("#undo").onclick = () => {
+  if (!undoStack.length) return;
+  const x = JSON.parse(undoStack.pop());
+  segs = x.segs; lineFix = x.lineFix; labels = x.labels; stopFix = x.stopFix; bookmarks = x.bookmarks || []; notes = x.notes || [];
+  textFix = x.textFix || {}; added = x.added || [];
+  applyLines(); selLabel = -1; dirty = true; select(Math.min(sel, segs.length - 1), false); renderSide(); autosave();
+};
+$("#lines").addEventListener("click", e => {
+  const x = e.target.closest(".ldel");
+  if (x) {
+    const l = lineByKey(x.dataset.key); if (!l) return;
+    if (x.classList.contains("ledit")) { const r = x.getBoundingClientRect(); openPick(l, r.right + 6, r.top); $("#pickText").focus(); }
+    else setLine(l, x.dataset.undel ? l[4] : "deleted");
+    return;
+  }
+  if (e.target.closest("select")) return;
+  const d = e.target.closest("[data-a]");
+  if (d) { playhead = +d.dataset.a; playRange(+d.dataset.a, +d.dataset.b + 0.3); }
+});
+$("#lines").addEventListener("change", e => {
+  const s = e.target.closest(".lk"); if (!s) return;
+  const l = lineByKey(s.dataset.key);
+  if (l) setLine(l, s.value);
+});
+$("#save").onclick = () => save();
+let statusTimer = null;
+function setStatus(text, color, ms) {
+  clearTimeout(statusTimer);
+  const el = $("#status");
+  el.textContent = text; el.style.color = color || "";
+  if (ms) statusTimer = setTimeout(() => { if (!dirty && !el.dataset.err) el.textContent = ""; }, ms);
+}
+let saving;
+async function save(exportFile = false) {
+  if (!ready) return;
+  if (saving) {
+    const result = await saving;
+    if (result && (dirty || exportFile)) return save(exportFile);
+    return result;
+  }
+  clearTimeout(saveTimer);
+  saving = writeMarking(exportFile);
+  try {
+    return await saving;
+  } finally {
+    saving = null;
+  }
+}
+async function writeMarking(exportFile) {
+  const before = snap();
+  try {
+    const r = await fetch("save", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base: D.stamp, segments: segs, lines: lineFix, texts: textFix, added, labels,
+                             stops: stopFix, bookmarks, notes, export: exportFile }) });
+    const j = await r.json();
+    if (!r.ok) { $("#status").dataset.err = 1; setStatus("not saved: " + j.error, "#ff7b7b"); return false; }
+    dirty = before !== snap();
+    D.saved = true;
+    D.stamp = j.stamp;
+    delete $("#status").dataset.err;
+    setStatus("✓ saved " + new Date().toLocaleTimeString(), "#6fdc8c", 1000);
+    if (exportFile) download(`${D.id}.segments.json`, JSON.stringify(j.marking, null, 2), "application/json");
+    return true;
+  } catch (err) {
+    setStatus("not saved (editor not running?), retrying", "#ff7b7b");
+    saveTimer = setTimeout(save, 3000);
+    return false;
+  }
+}
+function download(name, text, type) {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function goToTime(time) {
+  if (!ready || !Number.isFinite(time)) return;
+  remember();
+  seek(Math.max(0, Math.min(time, D.dur)));
+  center = playhead;
+  follow();
+  draw();
+}
+$("#sourceMarks").onchange = e => {
+  if (e.target.value !== "") goToTime(Number(e.target.value));
+};
+$("#jump").onclick = () => goToTime($("#jumpTime").valueAsNumber);
+$("#exportMarking").onclick = () => save(true);
+$("#importSrt").onclick = () => { if (ready) $("#srtFile").click(); };
+$("#srtFile").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const text = (await file.text()).trim();
+    if (!text) throw new Error("The SRT file is empty.");
+    const blocks = text.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/);
+    const timestamp = "(\\d{2,}:[0-5]\\d:[0-5]\\d[,.]\\d{3})";
+    const timing = new RegExp(`^${timestamp}\\s+-->\\s+${timestamp}(?:\\s.*)?$`);
+    const seconds = value => value.split(/[:,.]/).reduce((t, part, i) => t + Number(part) * [3600, 60, 1, .001][i], 0);
+    const cues = blocks.map((block, i) => {
+      const rows = block.split("\n");
+      if (/^\d+$/.test(rows[0].trim())) rows.shift();
+      const match = timing.exec(rows.shift().trim());
+      const cue = rows.join(" ").trim();
+      if (!match || !cue) throw new Error(`Invalid SRT cue ${i + 1}.`);
+      const a = seconds(match[1]), b = seconds(match[2]);
+      if (!(0 <= a && a < b && b <= D.dur)) throw new Error(`Cue ${i + 1} is outside the recording or has an invalid range.`);
+      return { id: crypto.randomUUID(), a, b, text: cue, kind: "other" };
+    });
+    edit(() => { added = added.concat(cues); applyLines(); });
+  } catch (err) {
+    alert(err.message);
+  }
+};
+$("#exportSrt").onclick = () => {
+  if (!ready) return;
+  const stamp = seconds => {
+    const ms = Math.round(seconds * 1000);
+    const parts = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60];
+    return parts.map(n => String(n).padStart(2, "0")).join(":") + "," + String(ms % 1000).padStart(3, "0");
+  };
+  const cues = D.lines.filter(live).map(([a, b, text], i) => `${i + 1}\n${stamp(a)} --> ${stamp(b)}\n${text}\n`);
+  download(`${D.id}.srt`, cues.join("\n"), "application/x-subrip");
+};
+addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+addEventListener("keydown", e => {
+  if (!ready || $("#help").open) return;
+  if (e.target.id === "jumpTime" && e.key === "Enter") return $("#jump").click();
+  if (e.target.id === "note" && e.key === "Enter") { e.preventDefault(); return sendNote(); }
+  if (e.target.id === "tNew" && e.key === "Enter") { e.preventDefault(); return addFromSel(); }
+  if (e.target.tagName === "TEXTAREA") { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); } return; }
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") { if (e.key === "Enter") e.target.blur(); return; }
+  const k = e.key;
+  if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); return save(); }
+  if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); return $("#undo").onclick(); }
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-4]$/.test(k)) {
+    e.preventDefault();
+    $(`[data-zoom][aria-keyshortcuts="${k}"]`).click();
+    return;
+  }
+  const map = {
+    "ArrowLeft": () => e.shiftKey ? select(sel - 1) : skip(-5), "ArrowRight": () => e.shiftKey ? select(sel + 1) : skip(5),
+    "n": nextOpen,
+    " ": () => $("#play").onclick(), "a": hearEnd, "s": hearSwitch,
+    "d": hearStart, ",": () => edit(() => moveCut(sel, cutT() - 0.1)), ".": () => edit(() => moveCut(sel, cutT() + 0.1)),
+    "<": () => edit(() => moveCut(sel, cutT() - 1)), ">": () => edit(() => moveCut(sel, cutT() + 1)),
+    "p": () => $("#toPlayhead").onclick(), "b": () => $("#addCut").onclick(), "x": () => $("#delCut").onclick(),
+    "l": () => toggleLink(curPiece()), "L": () => toggleOver(overFrom(curPiece())), "t": () => toggleLeads(curPiece()), "T": () => toggleFollows(curPiece()), "e": focusNote,
+    "f": addMark, "[": () => stepMark(-1), "]": () => stepMark(1), "Backspace": goBack,
+    "Escape": () => { hidePick(); range = null; selLabel = -1; selbar(); draw(); },
+    "?": () => showHelp(true), "h": () => showHelp(true),
+    "Delete": () => { if (selLabel >= 0) edit(() => { labels.splice(selLabel, 1); selLabel = -1; }); },
+  };
+  if (map[k]) { e.preventDefault(); map[k](); }
+});
+init().catch(err => setStatus(err.message, "#ff7b7b"));
+</script>
+</body>
+</html>
